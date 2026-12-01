@@ -73,7 +73,7 @@ public final class ManageKanbanUseCase {
     public func openTaskCount(inBoard id: UUID) throws -> Int {
         let board = try board(id: id)
         let all = try tasks.allTasks()
-        return all.filter { !$0.isCompleted && board.includes($0, in: all) }.count
+        return all.filter { !$0.isCompleted && board.includes($0) }.count
     }
 
     /// Apaga o quadro. As tarefas **não** são apagadas: só perdem as raias deste quadro. O último
@@ -146,7 +146,7 @@ public final class ManageKanbanUseCase {
     public func openTaskCount(inLane id: UUID, of boardID: UUID) throws -> Int {
         let board = try board(id: boardID)
         let all = try tasks.allTasks()
-        return all.filter { !$0.isCompleted && board.includes($0, in: all) && board.lane(for: $0).id == id }.count
+        return all.filter { !$0.isCompleted && board.includes($0) && board.lane(for: $0).id == id }.count
     }
 
     /// Apaga uma raia aberta. As tarefas abertas do quadro que ESTAVAM nela (pela mesma regra de
@@ -170,7 +170,7 @@ public final class ManageKanbanUseCase {
         let all = try tasks.allTasks()
         let updated = all.map { task -> FocusTask in
             var task = task
-            if !task.isCompleted && before.includes(task, in: all) && before.lane(for: task).id == id {
+            if !task.isCompleted && before.includes(task) && before.lane(for: task).id == id {
                 task.place(inLane: destination.id, of: before)
                 task.history.append(TaskHistoryEntry(id: makeID(), createdAt: now(), text: text))
             } else {

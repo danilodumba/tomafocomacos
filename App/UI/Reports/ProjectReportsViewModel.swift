@@ -11,6 +11,14 @@ final class ProjectReportsViewModel: ObservableObject {
     @Published var period: ReportPeriod = .month {
         didSet { rebuild() }
     }
+    /// Datas do período personalizado (RF-10.8) — mesmas regras do relatório de tarefas, mas cada
+    /// janela com as suas. Só recalculam com "Período" selecionado.
+    @Published var customStart: Date {
+        didSet { if period == .custom { rebuild() } }
+    }
+    @Published var customEnd: Date {
+        didSet { if period == .custom { rebuild() } }
+    }
     @Published private(set) var projects: [Project] = []
     @Published var selectedProjectID: UUID? {
         didSet { rebuild() }
@@ -32,6 +40,11 @@ final class ProjectReportsViewModel: ObservableObject {
         self.sessions = sessions
         self.tasks = tasks
         self.manageProjects = manageProjects
+        (customStart, customEnd) = ReportPeriod.defaultCustomRange(now: Date(), calendar: .current)
+    }
+
+    private var customRange: ClosedRange<Date> {
+        ReportPeriod.customRange(start: customStart, end: customEnd)
     }
 
     var selectedProject: Project? {
@@ -55,7 +68,7 @@ final class ProjectReportsViewModel: ObservableObject {
         report = selectedProject.map { project in
             ReportBuilder.projectReport(
                 project: project, records: loadedRecords, tasks: loadedTasks,
-                interval: period.interval(now: Date(), calendar: calendar))
+                interval: period.interval(now: Date(), calendar: calendar, customRange: customRange))
         }
     }
 
@@ -63,7 +76,9 @@ final class ProjectReportsViewModel: ObservableObject {
 
     func showPDF() {
         guard let report else { return }
-        let data = ProjectReportPDF.render(report, period: period, generatedAt: Date())
+        let data = ProjectReportPDF.render(
+            report, periodLabel: period.printLabel(customRange: customRange, calendar: calendar),
+            generatedAt: Date())
         pdfPreview = ProjectReportPDFDocument(data: data, fileName: pdfFileName(for: report.project))
     }
 

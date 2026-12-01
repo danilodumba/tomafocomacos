@@ -244,14 +244,33 @@ final class SessionStateMachineTests: XCTestCase {
 
     // MARK: skipPhase (RF-04.2)
 
-    func test_skipPhase_duranteIntervalo_semAutoStart_vaiParaAwaiting() {
+    /// 2026-12-01: pular o intervalo inicia o foco mesmo SEM avanço automático — o pulo já é a
+    /// confirmação do usuário. (Antes ia para "foco em espera".)
+    func test_skipPhase_duranteIntervalo_semAutoStart_iniciaProximoFoco() {
         let br = focusSession(cycle: 2, startedAt: now, duration: 300, phase: .shortBreak)
+        let skipAt = now.addingTimeInterval(60)
         let (state, effects) = SessionStateMachine.reduce(
             state: .running(br), event: .skipPhase, config: config(autoAdvance: false),
-            now: now.addingTimeInterval(60), newID: id)
+            now: skipAt, newID: id)
+
+        guard case .running(let focus) = state else { return XCTFail("esperava running") }
+        XCTAssertEqual(focus.phase, .focus)
+        XCTAssertEqual(focus.cycleNumber, 3)
+        XCTAssertEqual(focus.startedAt, skipAt)
+        XCTAssertTrue(effects.contains(.notify(.shortBreakEnded)))
+        XCTAssertTrue(effects.contains(.activateBlocking))
+        XCTAssertTrue(effects.contains(.persistActive(focus)))
+    }
+
+    /// O pulo só antecipa o foco; o término NATURAL do intervalo sem avanço automático segue
+    /// esperando confirmação.
+    func test_intervaloExpira_semAutoStart_continuaAguardando() {
+        let br = focusSession(cycle: 2, startedAt: now, duration: 300, phase: .shortBreak)
+        let (state, effects) = SessionStateMachine.reduce(
+            state: .running(br), event: .tick, config: config(autoAdvance: false),
+            now: now.addingTimeInterval(300), newID: id)
 
         XCTAssertEqual(state, .awaitingNext(phase: .focus, cycle: 3, taskIDs: []))
-        XCTAssertTrue(effects.contains(.notify(.shortBreakEnded)))
         XCTAssertFalse(effects.contains(.activateBlocking))
     }
 
@@ -311,13 +330,16 @@ final class SessionStateMachineTests: XCTestCase {
         XCTAssertEqual(br.phase, .longBreak)
     }
 
-    func test_skipPhase_intervaloPausado_tambemPula() {
+    func test_skipPhase_intervaloPausado_tambemPulaEIniciaFoco() {
         let br = focusSession(cycle: 1, startedAt: now, duration: 300, phase: .shortBreak)
-        let (state, _) = SessionStateMachine.reduce(
+        let (state, effects) = SessionStateMachine.reduce(
             state: .paused(session: br, remaining: 120), event: .skipPhase,
             config: config(autoAdvance: false), now: now.addingTimeInterval(180), newID: id)
 
-        XCTAssertEqual(state, .awaitingNext(phase: .focus, cycle: 2, taskIDs: []))
+        guard case .running(let focus) = state else { return XCTFail("esperava running") }
+        XCTAssertEqual(focus.phase, .focus)
+        XCTAssertEqual(focus.cycleNumber, 2)
+        XCTAssertTrue(effects.contains(.activateBlocking))
     }
 
     func test_skipPhase_focoPausado_tambemPulaParaIntervalo() {
@@ -342,6 +364,24 @@ final class SessionStateMachineTests: XCTestCase {
             config: config(), now: now, newID: id)
         XCTAssertEqual(awaitingState, .awaitingNext(phase: .focus, cycle: 2, taskIDs: []))
         XCTAssertTrue(awaitingEffects.isEmpty)
+    }
+
+    /// 2026-12-01: SKIP com intervalo em espera pula o intervalo e já inicia o próximo foco
+    /// (ciclo seguinte, mesmas tarefas, com bloqueio), sem registrar intervalo que nunca começou.
+    func test_skipPhase_intervaloEmEspera_iniciaProximoFoco() {
+        for breakPhase in [SessionPhase.shortBreak, .longBreak] {
+            let (state, effects) = SessionStateMachine.reduce(
+                state: .awaitingNext(phase: breakPhase, cycle: 2, taskIDs: [task]), event: .skipPhase,
+                config: config(autoAdvance: false), now: now, newID: id)
+
+            guard case .running(let focus) = state else { return XCTFail("esperava running") }
+            XCTAssertEqual(focus.phase, .focus)
+            XCTAssertEqual(focus.cycleNumber, 3)
+            XCTAssertEqual(focus.taskIDs, [task])
+            XCTAssertEqual(focus.startedAt, now)
+            XCTAssertEqual(focus.id, id)
+            XCTAssertEqual(effects, [.activateBlocking, .persistActive(focus)])
+        }
     }
 
     // MARK: taskID atravessa o ciclo (RF-09)

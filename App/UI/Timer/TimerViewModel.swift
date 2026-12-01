@@ -114,9 +114,9 @@ final class TimerViewModel: ObservableObject {
     func beginNextPhase() async { await coordinator.beginNextPhase() }
 
     /// SKIP: pula a fase corrente — foco vai para o intervalo, intervalo vai para o próximo foco (RF-04.2).
+    /// Com intervalo em espera, pula o intervalo e já inicia o próximo foco.
     func skip() async {
         errorMessage = nil
-        guard !isAwaitingNext else { return await coordinator.beginNextPhase() }
         await coordinator.skipPhase()
     }
 
@@ -217,7 +217,9 @@ final class TimerViewModel: ObservableObject {
             cycleText = next == .focus ? "Próximo: ciclo \(cycle)" : "Ciclo \(cycle)"
             timeText = format(settings.loadConfiguration().duration(for: next))
             progress = 0
-            canSkip = false
+            // Intervalo em espera pode ser pulado (vai direto ao foco); foco em espera não —
+            // o play já o inicia.
+            canSkip = next != .focus
             menuBarLabel = format(settings.loadConfiguration().duration(for: next))
             menuBarSymbol = "play.fill"
         }

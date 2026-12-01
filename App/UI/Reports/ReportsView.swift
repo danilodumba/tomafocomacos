@@ -37,21 +37,27 @@ struct ReportsView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 12) {
-            Picker("Período", selection: $viewModel.period) {
-                ForEach(ReportsViewModel.Period.allCases) { period in
-                    Text(period.rawValue).tag(period)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                Picker("Período", selection: $viewModel.period) {
+                    ForEach(ReportsViewModel.Period.allCases) { period in
+                        Text(period.rawValue).tag(period)
+                    }
                 }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
+                .pickerStyle(.segmented)
+                .labelsHidden()
 
-            Button {
-                save(csv: viewModel.csv(), defaultName: "tomafoco-tarefas.csv")
-            } label: {
-                Label("Exportar CSV…", systemImage: "square.and.arrow.up")
+                Button {
+                    save(csv: viewModel.csv(), defaultName: "tomafoco-tarefas.csv")
+                } label: {
+                    Label("Exportar CSV…", systemImage: "square.and.arrow.up")
+                }
+                .disabled(viewModel.completedTasks.isEmpty)
             }
-            .disabled(viewModel.completedTasks.isEmpty)
+
+            if viewModel.period == .custom {
+                ReportCustomRangePicker(start: $viewModel.customStart, end: $viewModel.customEnd)
+            }
         }
     }
 

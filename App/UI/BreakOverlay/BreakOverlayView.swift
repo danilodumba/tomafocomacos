@@ -61,6 +61,10 @@ struct BreakOverlayView: View {
                 .controlSize(.large)
 
             if viewModel.isAwaitingNext {
+                // Pular aqui já começa o próximo foco (o intervalo nem começou).
+                Button("Pular e focar") { Task { await viewModel.skip() } }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
                 Button("Iniciar intervalo") { Task { await viewModel.beginNextPhase() } }
                     .buttonStyle(.borderedProminent)
                     .tint(Brand.accent(for: viewModel.phase))

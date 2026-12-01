@@ -32,24 +32,30 @@ struct ProjectReportsView: View {
     // MARK: - Barra
 
     private var header: some View {
-        HStack(spacing: 12) {
-            projectMenu
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                projectMenu
 
-            Picker("Período", selection: $viewModel.period) {
-                ForEach(ReportPeriod.allCases) { Text($0.rawValue).tag($0) }
+                Picker("Período", selection: $viewModel.period) {
+                    ForEach(ReportPeriod.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+
+                Spacer()
+
+                Button {
+                    viewModel.showPDF()
+                } label: {
+                    Label("Ver PDF…", systemImage: "doc.richtext")
+                }
+                .disabled(viewModel.report == nil)
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
 
-            Spacer()
-
-            Button {
-                viewModel.showPDF()
-            } label: {
-                Label("Ver PDF…", systemImage: "doc.richtext")
+            if viewModel.period == .custom {
+                ReportCustomRangePicker(start: $viewModel.customStart, end: $viewModel.customEnd)
             }
-            .disabled(viewModel.report == nil)
         }
     }
 

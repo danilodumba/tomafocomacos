@@ -944,3 +944,41 @@ Infra 57); `xcodebuild` limpo. Lista também no FEAT-003 ("Histórico de decisõ
   pelo nome da filha no Kanban mantém o cartão; renomear tag com Configurações fechadas e depois
   mexer num toggle da aba Sites não zera "Tarefas no foco"; arrastar filha da Done para "A fazer"
   reabre o pai; relatório com pai + filha na mesma sessão.
+
+**🏷️ Kanban: tag sem herança da subtarefa (2026-11-30, pós-1.20, NÃO commitado):** pedido do usuário — o
+quadro mostra só cartões com as tags selecionadas, **inclusive subtarefas**. Reverte a herança de escopo da
+FEAT-003 **só no Kanban**.
+- `KanbanBoard.includes(_:)` (sem `in:`) usa `taskScope.includes(task)` — tags próprias. `columns(for:among:)`
+  removido (só existia pela herança); `ManageKanbanUseCase` (contagens/`deleteLane`) e `KanbanViewModel` ajustados.
+- Filtro de tag da barra (`TaskFilter.matchesCard`) também ficou estrito (`matchesTag`); busca/prioridade/projeto
+  seguem passando pelo pai, vencimento sem mudança.
+- **Seletor do foco continua herdando** (`TaskScope.includes(_:in:)`, `TimerViewModel`).
+- ⚠️ Efeito: subtarefa criada pelo formulário nasce **sem tag** (`addSubtask` não herda tags) → num quadro
+  por tag ela não aparece até receber a tag.
+- `make test` **680 verdes** (Domain 184, Application 353, Infra 105, Markdown 38); `xcodebuild` limpo.
+
+**📅 Relatório de tarefas: período personalizado (RF-10.8, 2026-12-01, NÃO commitado):** opção **"Período"** no
+segmented → campos **De / Até** (`DatePicker` `.field`, cada um limitado pelo outro).
+- `ReportDateRange.interval(from:to:calendar:)` (Application, puro): dias inteiros, inclusivo; fim = meia-noite
+  seguinte − 1 ms (`DateInterval.contains` inclui o `end`); datas invertidas são trocadas. `ReportDateRangeTests` (4).
+- `ReportPeriod.custom` + `interval(now:calendar:customRange:)` + `defaultCustomRange`/`customRange`.
+  `ReportsViewModel` e `ProjectReportsViewModel` têm `customStart/customEnd` próprios (padrão: 1º do mês → hoje;
+  não persistidos), recalculam só com `.custom` ativo. `ReportCustomRangePicker` (View) compartilhado pelas 2 janelas.
+- **Projetos (mesmo dia):** PDF recebe `periodLabel: String` (não mais `ReportPeriod`);
+  `printLabel(customRange:calendar:)` → "1 de nov. de 2026 a 1 de dez. de 2026" (pt-BR fixo; uma data se De = Até).
+- `make test` **684 verdes** (Domain 184, Application 357, Infra 105, Markdown 38); `xcodebuild` limpo.
+- ⚠️ Validar à mão: escolher "Período", mudar De/Até → gráficos, concluídas, histórico e relatório por tarefa recortados;
+  projetos → tabela/total recortados e PDF com as datas no cabeçalho; barra da janela de projetos cabe em 620pt.
+
+**⏭️ SKIP com intervalo em espera (2026-12-01, NÃO commitado):** com avanço automático desligado, ao fim do foco o
+SKIP ficava desabilitado ("Intervalo em espera"). Agora `reduceAwaiting` trata `.skipPhase` quando a fase em espera é
+intervalo: inicia o **próximo foco** na hora (`cycle + 1`, mesmas tarefas, `.activateBlocking` + `.persistActive`),
+sem registro no histórico (o intervalo nunca começou). Foco em espera + SKIP segue no-op (play já inicia).
+- `TimerViewModel.canSkip = next != .focus` no `awaitingNext`; `skip()` sempre despacha `skipPhase` (o atalho
+  para `beginNextPhase` saiu — iniciaria o intervalo, o oposto de pular). Tela cheia ganhou "Pular e focar".
+- **Também (mesmo dia, pedido do usuário):** SKIP de intervalo **rodando/pausado** inicia o foco na hora mesmo sem
+  avanço automático (`endPhase`: `autoAdvancePhases || outcome == .skipped`). Término natural do intervalo segue
+  parando em "Foco em espera". Pular o FOCO não mudou (respeita o avanço automático).
+- `make test` **686 verdes** (Application 359); `xcodebuild` limpo. ⚠️ Validar à mão: desligar avanço automático,
+  terminar foco → SKIP habilitado → novo foco começa com bloqueio; "Pular e focar" na tela cheia; SKIP no meio do
+  intervalo → foco começa direto.

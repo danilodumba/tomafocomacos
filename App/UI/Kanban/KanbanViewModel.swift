@@ -181,14 +181,11 @@ final class KanbanViewModel: ObservableObject, TaskRowActionRunning, ProjectsHos
     var columns: [KanbanColumn] {
         guard let board else { return [] }
         let filter = TaskFilter(searchText: searchText, tag: tagFilter, due: dueFilter, project: projectFilter)
-        // Subtarefa (FEAT-003) passa se ela ou o pai passa — filtrar pela tag do pai não pode
-        // esconder as filhas que estão na mesma raia.
+        // Subtarefa (FEAT-003) passa na busca/prioridade se ela ou o pai passa; a tag é só a dela.
         let visible = tasks.filter {
             filter.matchesCard($0, parent: TaskTree.parent(of: $0, in: tasks), now: now, calendar: .current)
         }
-        // `among: tasks`: a herança do escopo procura o pai na lista CHEIA — buscar pelo nome
-        // da filha tira o pai de `visible`, e a filha não pode sumir do quadro por isso.
-        return board.columns(for: visible, among: tasks, now: now, calendar: .current).map { column in
+        return board.columns(for: visible, now: now, calendar: .current).map { column in
             let sorted = column.lane.isDone
                 ? column.tasks.sorted { ($0.completedAt ?? .distantPast) > ($1.completedAt ?? .distantPast) }
                 : column.tasks.sorted(by: sortOrder.areInIncreasingOrder)
@@ -311,9 +308,9 @@ final class KanbanViewModel: ObservableObject, TaskRowActionRunning, ProjectsHos
                 guard let self else { return }
                 self.reload()
                 // Tirar a tag ou o projeto do escopo pelo formulário faz o cartão sumir — avisar
-                // o porquê. Com herança (FEAT-003): filha sem tag sob pai no escopo continua.
+                // o porquê. Vale também para subtarefa (tag é só a do cartão).
                 if let board = self.board, let saved = self.tasks.first(where: { $0.id == task.id }),
-                   !board.includes(saved, in: self.tasks) {
+                   !board.includes(saved) {
                     self.feedback = "\"\(saved.title)\" saiu do quadro (fora do escopo de tag ou projeto)."
                 }
             },

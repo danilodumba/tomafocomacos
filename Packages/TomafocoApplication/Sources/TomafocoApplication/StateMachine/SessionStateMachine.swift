@@ -126,9 +126,12 @@ public enum SessionStateMachine {
 
         case .shortBreak, .longBreak:
             // Fim do intervalo → próximo foco (RF-01.4).
+            // Intervalo PULADO (2026-12-01) começa o foco na hora mesmo sem avanço automático: pular
+            // já é o clique do usuário dizendo "quero focar agora" — parar em "foco em espera"
+            // exigiria um segundo clique no play.
             let event: NotificationEvent = session.phase == .longBreak ? .longBreakEnded : .shortBreakEnded
             let nextCycle = session.cycleNumber + 1
-            guard config.autoAdvancePhases else {
+            guard config.autoAdvancePhases || outcome == .skipped else {
                 return (.awaitingNext(phase: .focus, cycle: nextCycle, taskIDs: session.taskIDs),
                         [.recordHistory(record), .notify(event)])
             }
@@ -190,9 +193,16 @@ public enum SessionStateMachine {
                 ? [.activateBlocking, .persistActive(next)]
                 : []
             return (.running(next), effects)
+        case .skipPhase where phase != .focus:
+            // Pular o intervalo em espera (2026-12-01): o usuário quer voltar a focar — começa o
+            // PRÓXIMO foco na hora, sem passar por "foco em espera". O intervalo nunca começou,
+            // então não há registro no histórico. `cycle` é o do foco que terminou.
+            let focus = makeFocus(cycle: cycle + 1, taskIDs: taskIDs, config: config, now: now, id: newID)
+            return (.running(focus), [.activateBlocking, .persistActive(focus)])
         case .cancel:
             return (.idle, [])
         case .tick, .pause, .resume, .skipPhase, .adoptRecovered, .changeTask:
+            // `skipPhase` com foco em espera: no-op — o play já inicia o foco.
             return (.awaitingNext(phase: phase, cycle: cycle, taskIDs: taskIDs), [])
         }
     }

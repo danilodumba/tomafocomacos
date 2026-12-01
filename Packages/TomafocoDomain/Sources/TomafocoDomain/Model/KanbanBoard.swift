@@ -85,10 +85,13 @@ public struct KanbanBoard: Equatable, Codable, Sendable, Identifiable {
         return firstOpenLane
     }
 
-    /// Tarefa entra neste quadro: escopo por tag (com herança da subtarefa, procurando o pai em
-    /// `all`) **e** escopo por projeto. A subtarefa tem sempre o projeto do pai (FEAT-006).
-    public func includes(_ task: FocusTask, in all: [FocusTask]) -> Bool {
-        projectScope.matches(task) && taskScope.includes(task, in: all)
+    /// Tarefa entra neste quadro: escopo por tag **e** escopo por projeto. A subtarefa tem sempre
+    /// o projeto do pai (FEAT-006).
+    /// **Tag sem herança (2026-11-30):** cada cartão é julgado pelas **próprias** tags — subtarefa
+    /// sem uma das tags marcadas fica fora do quadro mesmo com o pai dentro. (Até então a filha
+    /// herdava o escopo do pai; o seletor do foco continua herdando — `TaskScope.includes(_:in:)`.)
+    public func includes(_ task: FocusTask) -> Bool {
+        projectScope.matches(task) && taskScope.includes(task)
     }
 
     /// Concluída dentro do prazo da raia Done, contado em dias de calendário:
@@ -102,17 +105,10 @@ public struct KanbanBoard: Equatable, Codable, Sendable, Identifiable {
 
     /// Colunas do quadro, na ordem das raias: aplica o escopo (tag + projeto) e o prazo da Done.
     /// A ordem das tarefas dentro de cada coluna é da UI (mesma ordenação da lista).
-    /// Subtarefa (FEAT-003) herda o escopo do pai (`TaskScope.includes(_:in:)`).
+    /// Subtarefa é julgada pelas próprias tags, como qualquer cartão (`includes(_:)`).
     public func columns(for tasks: [FocusTask], now: Date, calendar: Calendar) -> [KanbanColumn] {
-        columns(for: tasks, among: tasks, now: now, calendar: calendar)
-    }
-
-    /// Mesma distribuição, mas a herança de escopo procura o pai em `all` (lista completa), não
-    /// só em `tasks`: a UI passa em `tasks` o que sobrou dos filtros da barra, e uma busca que
-    /// casa a filha mas não o pai não pode tirar a filha do quadro.
-    public func columns(for tasks: [FocusTask], among all: [FocusTask], now: Date, calendar: Calendar) -> [KanbanColumn] {
         var byLane: [UUID: [FocusTask]] = [:]
-        for task in tasks where includes(task, in: all) {
+        for task in tasks where includes(task) {
             if task.isCompleted && !showsInDone(task, now: now, calendar: calendar) { continue }
             byLane[lane(for: task).id, default: []].append(task)
         }

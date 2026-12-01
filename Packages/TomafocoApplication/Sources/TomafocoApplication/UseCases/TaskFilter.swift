@@ -39,8 +39,9 @@ public struct TaskFilter: Equatable, Sendable {
         return matches(task) || children.contains(where: matches)
     }
 
-    /// Cartão do quadro (FEAT-003): subtarefa passa na busca/tag/prioridade se ela ou o pai
-    /// passa — filtrar por tag do pai não pode esconder as filhas que estão na mesma raia.
+    /// Cartão do quadro (FEAT-003): subtarefa passa na busca/prioridade/projeto se ela ou o pai
+    /// passa. **Tag (2026-11-30) é só a do próprio cartão:** filtrar por uma tag mostra apenas
+    /// cartões que a têm — subtarefa sem a tag some mesmo com o pai visível.
     /// **Vencimento (FEAT-006):** filha **com** vencimento é julgada só pelo dela (pai atrasado
     /// não a leva para "Atrasadas"); filha **sem** vencimento herda a **data** do pai — é o que
     /// a lista faz (mostra todas as filhas sob o pai que casou). A **conclusão** é sempre a do
@@ -55,9 +56,10 @@ public struct TaskFilter: Equatable, Sendable {
             if task.dueDate == nil, let parent { dueSubject.dueDate = parent.dueDate }
             guard due.matches(dueSubject, now: now, calendar: calendar) else { return false }
         }
+        guard matchesTag(task) else { return false }
         let query = trimmedQuery
-        return matchesAttributes(task, query: query)
-            || parent.map { matchesAttributes($0, query: query) } == true
+        return matchesAttributes(task, query: query, checkingTag: false)
+            || parent.map { matchesAttributes($0, query: query, checkingTag: false) } == true
     }
 
     // MARK: - Critérios
@@ -75,12 +77,17 @@ public struct TaskFilter: Equatable, Sendable {
 
     /// Busca, tag, prioridade e projeto — os critérios que "passam" entre pai e filha. `query` já vem
     /// trimada (uma vez por recorte, não por tarefa).
-    private func matchesAttributes(_ task: FocusTask, query: String) -> Bool {
+    private func matchesAttributes(_ task: FocusTask, query: String, checkingTag: Bool = true) -> Bool {
         // Busca pelo título ou pelo código (RF-09.22): "PSC0012" acha a tarefa.
         if !query.isEmpty && !task.title.localizedCaseInsensitiveContains(query)
             && task.code?.localizedCaseInsensitiveContains(query) != true { return false }
-        if let tag, !task.tags.contains(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) { return false }
+        if checkingTag && !matchesTag(task) { return false }
         if let priority, TaskPriority(rawPriority: task.priority) != priority { return false }
         return project.matches(task)
+    }
+
+    private func matchesTag(_ task: FocusTask) -> Bool {
+        guard let tag else { return true }
+        return task.tags.contains { $0.caseInsensitiveCompare(tag) == .orderedSame }
     }
 }

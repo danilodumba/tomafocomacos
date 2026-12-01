@@ -157,31 +157,19 @@ final class KanbanBoardTests: XCTestCase {
         XCTAssertEqual(columns.flatMap(\.tasks).map(\.title), ["dentro"])
     }
 
-    /// FEAT-003: subtarefa sem tag entra no quadro se o pai estiver no escopo; pai fora do escopo
-    /// não traz a filha, a não ser que ela mesma tenha a tag.
-    func test_columns_escopoPorTag_subtarefaHerdaDoPai() {
+    /// 2026-11-30: subtarefa é julgada pelas próprias tags — sem herança do pai. Pai dentro não
+    /// traz filha sem tag; pai fora não esconde filha com a tag.
+    func test_columns_escopoPorTag_subtarefaNaoHerdaDoPai() {
         board.taskScope = .tags(["Trabalho"])
         let paiDentro = task("pai dentro", tags: ["trabalho"])
         let paiFora = task("pai fora", tags: ["casa"])
-        var filhaHerda = task("filha herda"); filhaHerda.parentID = paiDentro.id
+        var filhaSemTag = task("filha sem tag"); filhaSemTag.parentID = paiDentro.id
+        var filhaOutraTag = task("filha outra tag", tags: ["casa"]); filhaOutraTag.parentID = paiDentro.id
         var filhaFora = task("filha fora"); filhaFora.parentID = paiFora.id
         var filhaPropria = task("filha própria", tags: ["trabalho"]); filhaPropria.parentID = paiFora.id
-        let columns = board.columns(for: [paiDentro, paiFora, filhaHerda, filhaFora, filhaPropria],
+        let columns = board.columns(for: [paiDentro, paiFora, filhaSemTag, filhaOutraTag, filhaFora, filhaPropria],
                                     now: date(27, 10), calendar: calendar)
-        XCTAssertEqual(columns.flatMap(\.tasks).map(\.title), ["pai dentro", "filha herda", "filha própria"])
-    }
-
-    /// A UI passa em `for:` só o que sobrou dos filtros da barra; a herança do escopo procura o
-    /// pai em `among:` (lista cheia) — buscar pelo nome da filha não pode tirá-la do quadro.
-    func test_columns_among_herancaProcuraOPaiNaListaCheia() {
-        board.taskScope = .tags(["Trabalho"])
-        let pai = task("pai", tags: ["trabalho"])
-        var filha = task("filha"); filha.parentID = pai.id
-        let visible = [filha]
-        XCTAssertEqual(board.columns(for: visible, among: [pai, filha], now: date(27, 10), calendar: calendar)
-                           .flatMap(\.tasks).map(\.title), ["filha"])
-        XCTAssertEqual(board.columns(for: visible, now: date(27, 10), calendar: calendar)
-                           .flatMap(\.tasks), [], "sem a lista cheia o pai não é achado")
+        XCTAssertEqual(columns.flatMap(\.tasks).map(\.title), ["pai dentro", "filha própria"])
     }
 
     // MARK: - Codable
@@ -273,9 +261,11 @@ final class KanbanBoardTests: XCTestCase {
         var soProjeto = task("só projeto"); soProjeto.projectID = projeto
         let soTag = task("só tag", tags: ["trabalho"])
         var filha = task("filha"); filha.parentID = ambos.id; filha.projectID = projeto
-        let titles = board.columns(for: [ambos, soProjeto, soTag, filha], now: date(27, 10), calendar: calendar)
+        var filhaComTag = task("filha com tag", tags: ["trabalho"]); filhaComTag.parentID = ambos.id
+        filhaComTag.projectID = projeto
+        let titles = board.columns(for: [ambos, soProjeto, soTag, filha, filhaComTag], now: date(27, 10), calendar: calendar)
             .flatMap(\.tasks).map(\.title)
-        XCTAssertEqual(titles, ["ambos", "filha"])
+        XCTAssertEqual(titles, ["ambos", "filha com tag"])
     }
 
     func test_columns_escopoSemProjeto() {

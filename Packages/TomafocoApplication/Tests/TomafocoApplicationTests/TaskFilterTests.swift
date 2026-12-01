@@ -37,14 +37,28 @@ final class TaskFilterTests: XCTestCase {
         XCTAssertFalse(TaskFilter(searchText: "xyz").matchesTree(pai, children: [filha], now: now, calendar: calendar))
     }
 
-    /// FEAT-003, cartão do quadro: a subtarefa passa se ela ou o pai passa.
-    func test_matchesCard_filhaPassaPeloPai() {
+    /// FEAT-003, cartão do quadro: a subtarefa passa na busca se ela ou o pai passa.
+    func test_matchesCard_filhaPassaPeloPaiNaBusca() {
         let pai = task("Apresentação", tags: ["Trabalho"])
         var filha = task("Revisar"); filha.parentID = pai.id
-        let byTag = TaskFilter(tag: "trabalho")
-        XCTAssertTrue(byTag.matchesCard(filha, parent: pai, now: now, calendar: calendar))
-        XCTAssertFalse(byTag.matchesCard(filha, parent: nil, now: now, calendar: calendar))
+        XCTAssertTrue(TaskFilter(searchText: "apresen").matchesCard(filha, parent: pai, now: now, calendar: calendar))
+        XCTAssertFalse(TaskFilter(searchText: "apresen").matchesCard(filha, parent: nil, now: now, calendar: calendar))
         XCTAssertFalse(TaskFilter(searchText: "xyz").matchesCard(filha, parent: pai, now: now, calendar: calendar))
+    }
+
+    /// 2026-11-30: no cartão a tag é só a da própria tarefa — subtarefa sem a tag não herda a do pai.
+    func test_matchesCard_tagNaoPassaPeloPai() {
+        let pai = task("Apresentação", tags: ["Trabalho"])
+        var semTag = task("Revisar"); semTag.parentID = pai.id
+        var comTag = task("Enviar", tags: ["TRABALHO"]); comTag.parentID = pai.id
+        var outraTag = task("Imprimir", tags: ["casa"]); outraTag.parentID = pai.id
+        let byTag = TaskFilter(tag: "trabalho")
+        XCTAssertFalse(byTag.matchesCard(semTag, parent: pai, now: now, calendar: calendar))
+        XCTAssertTrue(byTag.matchesCard(comTag, parent: pai, now: now, calendar: calendar))
+        XCTAssertFalse(byTag.matchesCard(outraTag, parent: pai, now: now, calendar: calendar))
+        // Tag própria + busca pelo nome do pai continua casando.
+        XCTAssertTrue(TaskFilter(searchText: "apresen", tag: "trabalho")
+                          .matchesCard(comTag, parent: pai, now: now, calendar: calendar))
     }
 
     /// FEAT-006, H1: vencimento é sempre da própria tarefa. Pai atrasado não pode levar para
@@ -97,12 +111,12 @@ final class TaskFilterTests: XCTestCase {
         XCTAssertFalse(TaskFilter(due: .overdue).matchesCard(vencida, parent: nil, now: now, calendar: calendar))
     }
 
-    /// Busca/tag/prioridade seguem passando pelo pai, mas o vencimento da filha ainda vale.
-    func test_matchesCard_tagPeloPai_vencimentoDaFilha() {
+    /// Busca segue passando pelo pai, mas o vencimento da filha ainda vale.
+    func test_matchesCard_buscaPeloPai_vencimentoDaFilha() {
         let pai = task("Apresentação", tags: ["Trabalho"])
         var atrasada = task("Revisar", due: now.addingTimeInterval(-60)); atrasada.parentID = pai.id
         var futura = task("Enviar", due: now.addingTimeInterval(86_400 * 3)); futura.parentID = pai.id
-        let filter = TaskFilter(tag: "trabalho", due: .overdue)
+        let filter = TaskFilter(searchText: "apresen", due: .overdue)
         XCTAssertTrue(filter.matchesCard(atrasada, parent: pai, now: now, calendar: calendar))
         XCTAssertFalse(filter.matchesCard(futura, parent: pai, now: now, calendar: calendar))
     }

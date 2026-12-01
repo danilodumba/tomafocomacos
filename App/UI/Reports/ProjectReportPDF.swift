@@ -19,7 +19,7 @@ enum ProjectReportPDF {
     fileprivate static let footerHeight: CGFloat = 24
     fileprivate static let totalBlockHeight: CGFloat = 84
 
-    static func render(_ report: ProjectReport, period: ReportPeriod, generatedAt: Date) -> Data {
+    static func render(_ report: ProjectReport, periodLabel: String, generatedAt: Date) -> Data {
         let pages = paginate(report.rows)
         let data = NSMutableData()
         var mediaBox = CGRect(origin: .zero, size: pageSize)
@@ -28,7 +28,7 @@ enum ProjectReportPDF {
 
         for (index, rows) in pages.enumerated() {
             let page = ProjectReportPDFPage(
-                report: report, rows: rows, period: period, generatedAt: generatedAt,
+                report: report, rows: rows, periodLabel: periodLabel, generatedAt: generatedAt,
                 pageNumber: index + 1, pageCount: pages.count)
                 .frame(width: pageSize.width, height: pageSize.height)
                 // Papel é branco: tema claro fixo, independente do tema do app.
@@ -70,7 +70,8 @@ enum ProjectReportPDF {
 private struct ProjectReportPDFPage: View {
     let report: ProjectReport
     let rows: [ProjectReport.Row]
-    let period: ReportPeriod
+    /// Texto pronto ("Últimos 30 dias", "1 de nov. de 2026 a 30 de nov. de 2026").
+    let periodLabel: String
     let generatedAt: Date
     let pageNumber: Int
     let pageCount: Int
@@ -122,7 +123,7 @@ private struct ProjectReportPDFPage: View {
             }
             Rectangle().fill(accent).frame(height: 3)
             HStack(spacing: 18) {
-                meta("Período", period.printLabel)
+                meta("Período", periodLabel)
                 meta("Cadastro", day(report.project.createdAt))
                 if let due = report.project.dueDate {
                     meta("Vencimento", day(due))

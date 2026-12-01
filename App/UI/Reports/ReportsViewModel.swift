@@ -13,6 +13,15 @@ final class ReportsViewModel: ObservableObject {
     @Published var period: Period = .week {
         didSet { reload() }
     }
+    /// Datas do período personalizado (RF-10.8), em dias inteiros. Começa no 1º dia do mês até
+    /// hoje; mexer nelas só relê com "Período" selecionado. A View limita uma pela outra, e
+    /// `ReportDateRange` troca as pontas se ainda assim vierem invertidas.
+    @Published var customStart: Date {
+        didSet { if period == .custom { reload() } }
+    }
+    @Published var customEnd: Date {
+        didSet { if period == .custom { reload() } }
+    }
     @Published private(set) var report: FocusReport?
     /// Tarefas concluídas NO PERÍODO (fonte para a lista e o CSV), antes de busca/tag.
     /// Uma linha por conclusão — tarefa diária (FEAT-004) aparece uma vez por dia concluído.
@@ -46,6 +55,7 @@ final class ReportsViewModel: ObservableObject {
     init(sessions: SessionRepository, tasks: TaskRepository) {
         self.sessions = sessions
         self.tasks = tasks
+        (customStart, customEnd) = ReportPeriod.defaultCustomRange(now: Date(), calendar: .current)
     }
 
     func reload() {
@@ -154,7 +164,8 @@ final class ReportsViewModel: ObservableObject {
     }
 
     private func interval(for period: Period) -> DateInterval? {
-        period.interval(now: Date(), calendar: calendar)
+        period.interval(now: Date(), calendar: calendar,
+                        customRange: ReportPeriod.customRange(start: customStart, end: customEnd))
     }
 
     // MARK: - Formatação
