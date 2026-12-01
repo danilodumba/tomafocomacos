@@ -945,7 +945,7 @@ Infra 57); `xcodebuild` limpo. Lista também no FEAT-003 ("Histórico de decisõ
   mexer num toggle da aba Sites não zera "Tarefas no foco"; arrastar filha da Done para "A fazer"
   reabre o pai; relatório com pai + filha na mesma sessão.
 
-**🏷️ Kanban: tag sem herança da subtarefa (2026-11-30, pós-1.20, NÃO commitado):** pedido do usuário — o
+**🏷️ Kanban: tag sem herança da subtarefa (2026-11-30, release 1.21):** pedido do usuário — o
 quadro mostra só cartões com as tags selecionadas, **inclusive subtarefas**. Reverte a herança de escopo da
 FEAT-003 **só no Kanban**.
 - `KanbanBoard.includes(_:)` (sem `in:`) usa `taskScope.includes(task)` — tags próprias. `columns(for:among:)`
@@ -957,7 +957,7 @@ FEAT-003 **só no Kanban**.
   por tag ela não aparece até receber a tag.
 - `make test` **680 verdes** (Domain 184, Application 353, Infra 105, Markdown 38); `xcodebuild` limpo.
 
-**📅 Relatório de tarefas: período personalizado (RF-10.8, 2026-12-01, NÃO commitado):** opção **"Período"** no
+**📅 Relatório de tarefas: período personalizado (RF-10.8, 2026-12-01, release 1.21):** opção **"Período"** no
 segmented → campos **De / Até** (`DatePicker` `.field`, cada um limitado pelo outro).
 - `ReportDateRange.interval(from:to:calendar:)` (Application, puro): dias inteiros, inclusivo; fim = meia-noite
   seguinte − 1 ms (`DateInterval.contains` inclui o `end`); datas invertidas são trocadas. `ReportDateRangeTests` (4).
@@ -970,7 +970,7 @@ segmented → campos **De / Até** (`DatePicker` `.field`, cada um limitado pelo
 - ⚠️ Validar à mão: escolher "Período", mudar De/Até → gráficos, concluídas, histórico e relatório por tarefa recortados;
   projetos → tabela/total recortados e PDF com as datas no cabeçalho; barra da janela de projetos cabe em 620pt.
 
-**⏭️ SKIP com intervalo em espera (2026-12-01, NÃO commitado):** com avanço automático desligado, ao fim do foco o
+**⏭️ SKIP com intervalo em espera (2026-12-01, release 1.21):** com avanço automático desligado, ao fim do foco o
 SKIP ficava desabilitado ("Intervalo em espera"). Agora `reduceAwaiting` trata `.skipPhase` quando a fase em espera é
 intervalo: inicia o **próximo foco** na hora (`cycle + 1`, mesmas tarefas, `.activateBlocking` + `.persistActive`),
 sem registro no histórico (o intervalo nunca começou). Foco em espera + SKIP segue no-op (play já inicia).
@@ -982,3 +982,15 @@ sem registro no histórico (o intervalo nunca começou). Foco em espera + SKIP s
 - `make test` **686 verdes** (Application 359); `xcodebuild` limpo. ⚠️ Validar à mão: desligar avanço automático,
   terminar foco → SKIP habilitado → novo foco começa com bloqueio; "Pular e focar" na tela cheia; SKIP no meio do
   intervalo → foco começa direto.
+
+**🚀 Release 1.21 publicada (2026-12-01)** — `MARKETING_VERSION 1.21` / `CURRENT_PROJECT_VERSION 22`.
+Conteúdo: período personalizado (De/Até) nos relatórios de tarefas e projetos, SKIP de intervalo inicia o foco
+(inclusive em espera / sem avanço automático), Kanban filtra por tag só pelas tags do próprio cartão.
+- `make release`: notarização **Accepted** (app e DMG), staple ok, `spctl` → `Notarized Developer ID`, universal
+  (`x86_64 arm64`), DMG 8,2 MB. Appcast `sparkle:version 22`, `minimumSystemVersion 14.0`.
+- Commits `feat:` + `release:` na branch `feat/release-1.21`, merge fast-forward na `main`, tag `v1.21`. Site: sed
+  `1\.20` nos 4 arquivos, DMG + notas + appcast no mesmo commit. Verificado ao vivo: `/`, DMG, notas, appcast,
+  `app.js` **200**; appcast versão 22; SHA-256 do DMG servido = local.
+- Rede instável na publicação: `git push` da tag e `curl` travaram (~3 min) e passaram ao repetir. **Não há
+  `timeout` no macOS** — usar `curl -m` e repetir o push.
+- ⚠️ Validação manual da 1.21 pendente (listas nas três entradas acima).
