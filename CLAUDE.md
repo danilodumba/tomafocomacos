@@ -1003,3 +1003,13 @@ Conteúdo: período personalizado (De/Até) nos relatórios de tarefas e projeto
 - Rede instável na publicação: `git push` da tag e `curl` travaram (~3 min) e passaram ao repetir. **Não há
   `timeout` no macOS** — usar `curl -m` e repetir o push.
 - ⚠️ Validação manual da 1.21 pendente (listas nas três entradas acima).
+
+**🚀 Release 1.22 publicada (2026-12-29)** — `MARKETING_VERSION 1.22` / `CURRENT_PROJECT_VERSION 23`.
+Conteúdo: FEAT-010 (ordem manual dos cartões do Kanban por arraste). Sem migração de banco.
+- `make release`: notarização **Accepted** (app e DMG), staple ok, `spctl` → `Notarized Developer ID`, universal
+  (`x86_64 arm64`), DMG 8,3 MB. Appcast `sparkle:version 23`, `minimumSystemVersion 14.0`.
+- Commits `feat:` + `release:` na branch `feat/release-1.22`, merge fast-forward na `main`, tag `v1.22`. Site: sed
+  `1\.21` nos 4 arquivos, `featureList`, DMG + notas + appcast no mesmo commit. Verificado ao vivo: `/`, DMG, notas,
+  appcast, `app.js` **200**; appcast versão 23; SHA-256 do DMG servido = local.
+- ⚠️ Validação manual pendente (lista no FEAT-010): arraste entre as janelas Tarefas e Kanban, menu Ordem ▸, link do
+  cartão, Esc/soltar fora da janela, reordenar com filtro.
