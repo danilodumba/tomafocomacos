@@ -305,4 +305,64 @@ final class KanbanBoardTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(ProjectFilter.self, from: Data(#"{"mode":"xyz"}"#.utf8)), .all)
         XCTAssertEqual(try JSONDecoder().decode(ProjectFilter.self, from: Data(#"{"mode":"project"}"#.utf8)), .all)
     }
+
+    // MARK: - Ordem manual (FEAT-010)
+
+    func test_placement_antesDepoisFim() {
+        let (a, b, c) = (UUID(), UUID(), UUID())
+        XCTAssertEqual(CardPlacement.before(a).inserting(c, into: [a, b, c]), [c, a, b])
+        XCTAssertEqual(CardPlacement.after(b).inserting(a, into: [a, b, c]), [b, a, c])
+        XCTAssertEqual(CardPlacement.end.inserting(a, into: [a, b, c]), [b, c, a])
+        XCTAssertEqual(CardPlacement.before(b).inserting(b, into: [a, b, c]), [a, b, c], "sobre si mesmo não muda")
+        XCTAssertEqual(CardPlacement.before(UUID()).inserting(a, into: [a, b]), [b, a], "âncora sumiu → fim")
+        XCTAssertEqual(CardPlacement.end.inserting(a, into: []), [a])
+    }
+
+    func test_ordered_semPosicaoNoTopo_eIdsOrfaosIgnorados() {
+        let (a, b) = (task("A"), task("B"))
+        let new = FocusTask(id: UUID(), title: "Nova", source: .manual, createdAt: date(3, 9))
+        let newer = FocusTask(id: UUID(), title: "Mais nova", source: .manual, createdAt: date(4, 9))
+        let lane = KanbanLane(id: UUID(), title: "X", cardOrder: [UUID(), b.id, a.id, b.id])
+        XCTAssertEqual(lane.ordered([a, new, b, newer]).map(\.title), ["Mais nova", "Nova", "B", "A"])
+    }
+
+    func test_placeCard_gravaRaiaInteira_eTiraDasOutras() {
+        let (a, b, c) = (task("A", laneID: doing.id), task("B", laneID: doing.id), task("C", laneID: doing.id))
+        board.setCardOrder([c.id], inLane: todo.id)
+        board.setCardOrder([UUID(), a.id, b.id], inLane: doing.id)
+
+        board.placeCard(c.id, at: .after(a.id), inLane: doing.id, among: [a, b, c])
+
+        XCTAssertEqual(doing.cardOrder, [a.id, c.id, b.id], "órfão some; C entra depois de A")
+        XCTAssertEqual(todo.cardOrder, [])
+    }
+
+    func test_placeCard_naDone_noOp() {
+        let before = board
+        board.placeCard(UUID(), at: .end, inLane: done.id, among: [])
+        XCTAssertEqual(board, before)
+    }
+
+    func test_cardOrder_sobreviveAoRoundtripERenomearEReordenarRaias() throws {
+        let ids = [UUID(), UUID()]
+        board.setCardOrder(ids, inLane: todo.id)
+        try board.renameLane(id: todo.id, title: "Fila")
+        board.moveOpenLane(id: todo.id, to: 1)
+        let decoded = try JSONDecoder().decode(KanbanBoard.self, from: JSONEncoder().encode(board))
+        XCTAssertEqual(decoded, board)
+        XCTAssertEqual(decoded.lanes[1].cardOrder, ids)
+    }
+
+    /// Quadro gravado antes da FEAT-010: a raia não pode ser descartada por falta de `cardOrder`.
+    func test_decode_raiaSemCardOrder_ouIlegivel_mantemARaia() throws {
+        let (x, y, z) = (UUID(), UUID(), UUID())
+        let json = """
+        {"lanes": [{"id": "\(x)", "title": "Fila", "isDone": false},
+                   {"id": "\(y)", "title": "Meio", "isDone": false, "cardOrder": ["lixo"]},
+                   {"id": "\(z)", "title": "Feito", "isDone": true}]}
+        """
+        let decoded = try JSONDecoder().decode(KanbanBoard.self, from: Data(json.utf8))
+        XCTAssertEqual(decoded.lanes.map(\.id), [x, y, z])
+        XCTAssertEqual(decoded.lanes.map(\.cardOrder), [[], [], []])
+    }
 }

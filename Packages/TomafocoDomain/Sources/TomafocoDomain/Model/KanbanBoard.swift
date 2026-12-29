@@ -104,7 +104,8 @@ public struct KanbanBoard: Equatable, Codable, Sendable, Identifiable {
     }
 
     /// Colunas do quadro, na ordem das raias: aplica o escopo (tag + projeto) e o prazo da Done.
-    /// A ordem das tarefas dentro de cada coluna é da UI (mesma ordenação da lista).
+    /// A ordem das tarefas dentro de cada coluna é da UI (critério da lista ou, no Manual,
+    /// `KanbanLane.ordered(_:)`).
     /// Subtarefa é julgada pelas próprias tags, como qualquer cartão (`includes(_:)`).
     public func columns(for tasks: [FocusTask], now: Date, calendar: Calendar) -> [KanbanColumn] {
         var byLane: [UUID: [FocusTask]] = [:]
@@ -113,6 +114,34 @@ public struct KanbanBoard: Equatable, Codable, Sendable, Identifiable {
             byLane[lane(for: task).id, default: []].append(task)
         }
         return lanes.map { KanbanColumn(lane: $0, tasks: byLane[$0.id] ?? []) }
+    }
+
+    // MARK: - Ordem manual dos cartões (FEAT-010)
+
+    /// Põe o cartão na posição pedida da raia aberta e o tira da ordem das outras. `tasks` são
+    /// todas as tarefas: a ordem gravada passa a ter exatamente os cartões abertos da raia,
+    /// inclusive os que um filtro esconde. Raia inexistente ou Done é no-op.
+    public mutating func placeCard(_ id: UUID, at placement: CardPlacement, inLane laneID: UUID,
+                                   among tasks: [FocusTask]) {
+        guard let idx = lanes.firstIndex(where: { $0.id == laneID && !$0.isDone }) else { return }
+        let cards = tasks.filter { !$0.isCompleted && includes($0) && lane(for: $0).id == laneID }
+        let current = lanes[idx].ordered(cards).map(\.id)
+        forgetCard(id, exceptInLane: laneID)
+        lanes[idx].cardOrder = placement.inserting(id, into: current)
+    }
+
+    /// Tira o cartão da ordem das raias, menos a indicada: ao voltar para uma delas ele entra no
+    /// topo, e não num lugar antigo.
+    public mutating func forgetCard(_ id: UUID, exceptInLane laneID: UUID) {
+        for idx in lanes.indices where lanes[idx].id != laneID {
+            lanes[idx].cardOrder.removeAll { $0 == id }
+        }
+    }
+
+    /// Grava a ordem inteira de uma raia aberta (ponto de partida do Manual).
+    public mutating func setCardOrder(_ ids: [UUID], inLane laneID: UUID) {
+        guard let idx = lanes.firstIndex(where: { $0.id == laneID && !$0.isDone }) else { return }
+        lanes[idx].cardOrder = ids
     }
 
     // MARK: - Raias
@@ -175,7 +204,8 @@ public struct KanbanBoard: Equatable, Codable, Sendable, Identifiable {
             if lane.isDone && done == nil {
                 done = KanbanLane(id: lane.id, title: title.isEmpty ? "Concluído" : title, isDone: true)
             } else {
-                open.append(KanbanLane(id: lane.id, title: title.isEmpty ? "Sem nome" : title))
+                open.append(KanbanLane(id: lane.id, title: title.isEmpty ? "Sem nome" : title,
+                                       cardOrder: lane.cardOrder))
             }
         }
         if open.isEmpty { open.append(KanbanLane(id: makeID(), title: "A fazer")) }

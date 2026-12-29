@@ -144,7 +144,7 @@ struct TasksView: View {
             .background(RoundedRectangle(cornerRadius: 8).fill(Brand.surface))
 
             Picker("Ordenar", selection: $viewModel.sortOrder) {
-                ForEach(TaskSortOrder.allCases) { order in
+                ForEach(TaskSortOrder.listCases) { order in
                     Text(order.label).tag(order)
                 }
             }

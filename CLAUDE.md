@@ -612,6 +612,15 @@ V2 → V3** (tabela de documentos de projeto) e o quadro único → lista de qua
 - ⚠️ Validação manual das features da 1.20 **não** foi feita antes da release — fazer na 1ª abertura (listas nas
   entradas acima).
 
+**↕️ FEAT-010 — Ordem manual no Kanban (2026-12-29, release 1.22):** detalhes e validação pendente em
+`../DOCS - Tomafoco/APP/Features/FEAT-010 Ordenar os cartões do Kanban arrastando.md` (RF-09.23, T-63).
+- `KanbanLane.cardOrder` (ordem no quadro, não na tarefa; **sem esquema V4**; decode manual — lançar descartaria a
+  raia), `CardPlacement`, `KanbanBoard.placeCard`; `reorderCard` e `moveTask(at:)`; `ManageKanbanUseCase` ganhou
+  `unitOfWork`. `TaskSortOrder.manual` só no Kanban (`listCases` na lista).
+- UI: `KanbanCardDrop.swift` — um `DropDelegate` por coluna + `onDrag` no cartão. ⚠️ `dropUpdated` é chamado **depois**
+  de `performDrop` sem `dropExited`: por isso `KanbanDragTracker.isTracking` (senão o destaque fica preso).
+- Suíte 699 verdes (Domain 190, Application 366, Infra 105, Markdown 38); `xcodebuild` limpo.
+
 ## Como retomar
 
 ```bash

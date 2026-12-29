@@ -35,10 +35,12 @@ struct KanbanBoardView: View {
     /// Selo "tem documento" (FEAT-007) — observado direto: nested ObservableObject não propaga.
     @ObservedObject var documentIndex: TaskDocumentIndex
     @Environment(\.openWindow) private var openWindow
-    /// Coluna sob o arraste — destaque visual.
-    @State private var targetedLaneID: UUID?
+    /// Coluna (e posição) sob o arraste — destaque visual e linha de inserção.
+    @State private var dropTarget: KanbanDropTarget?
+    @State private var dragTracker = KanbanDragTracker()
 
     private let columnSpacing: CGFloat = 12
+    private let cardSpacing: CGFloat = 8
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -248,7 +250,7 @@ struct KanbanBoardView: View {
     }
 
     private func columnView(_ column: KanbanColumn, width: CGFloat, height: CGFloat) -> some View {
-        let targeted = targetedLaneID == column.lane.id
+        let targeted = dropTarget?.laneID == column.lane.id
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 if column.lane.isDone {
@@ -267,7 +269,7 @@ struct KanbanBoardView: View {
             .padding(.horizontal, 4)
 
             ScrollView(.vertical) {
-                LazyVStack(alignment: .leading, spacing: 8) {
+                LazyVStack(alignment: .leading, spacing: cardSpacing) {
                     if column.tasks.isEmpty {
                         Text(viewModel.hasActiveFilters ? "Nada com esses filtros." : "Solte tarefas aqui.")
                             .font(.system(size: 11))
@@ -275,10 +277,30 @@ struct KanbanBoardView: View {
                             .frame(maxWidth: .infinity, minHeight: 60)
                     }
                     ForEach(column.tasks) { task in
-                        card(task)
+                        card(task, in: column)
+                            .overlay(alignment: .top) {
+                                if targeted, dropTarget?.placement == .before(task.id) {
+                                    KanbanInsertionLine().offset(y: -(cardSpacing + 3) / 2)
+                                }
+                            }
+                            .overlay(alignment: .bottom) {
+                                if targeted, dropTarget?.placement == .end, task.id == column.tasks.last?.id {
+                                    KanbanInsertionLine().offset(y: (cardSpacing + 3) / 2)
+                                }
+                            }
+                            .background(GeometryReader { geo in
+                                Color.clear.preference(
+                                    key: KanbanCardFramesKey.self,
+                                    value: [task.id: geo.frame(in: .named(column.lane.id))])
+                            })
                     }
                 }
-                .padding(2)
+                // Folga para a linha de inserção antes do primeiro e depois do último cartão.
+                .padding(.horizontal, 2)
+                .padding(.vertical, 7)
+            }
+            .onPreferenceChange(KanbanCardFramesKey.self) { [dragTracker] frames in
+                dragTracker.setFrames(frames, lane: column.lane.id)
             }
         }
         .padding(10)
@@ -291,22 +313,16 @@ struct KanbanBoardView: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(targeted ? Brand.cyan : Brand.surfaceStroke, lineWidth: targeted ? 2 : 1)
         )
-        .dropDestination(for: String.self) { items, _ in
-            viewModel.handleDrop(items, on: column.lane)
-        } isTargeted: { isTargeted in
-            if isTargeted {
-                targetedLaneID = column.lane.id
-            } else if targetedLaneID == column.lane.id {
-                targetedLaneID = nil
-            }
-        }
+        .coordinateSpace(name: column.lane.id)
+        .onDrop(of: KanbanLaneDropDelegate.types, delegate: KanbanLaneDropDelegate(
+            lane: column.lane, viewModel: viewModel, tracker: dragTracker, target: $dropTarget))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Raia \(column.lane.title), \(column.tasks.count) tarefa(s)")
     }
 
     // MARK: - Cartão
 
-    private func card(_ task: FocusTask) -> some View {
+    private func card(_ task: FocusTask, in column: KanbanColumn) -> some View {
         let overdue = task.isOverdue(now: viewModel.now)
         let urgent = task.showsUrgent
         let priority = TaskPriority(rawPriority: task.priority)
@@ -435,15 +451,20 @@ struct KanbanBoardView: View {
         .opacity(busy ? 0.6 : 1)
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { viewModel.beginEditing(task) }
-        .draggable(task.id.uuidString)
-        .contextMenu { cardMenu(task) }
+        // `onDrag` em vez de `draggable`: o fechamento roda ao começar o arraste, e saber qual é o
+        // cartão decide se a linha de inserção aparece. O payload é o mesmo UUID em texto.
+        .onDrag {
+            dragTracker.draggedTaskID = task.id
+            return NSItemProvider(object: task.id.uuidString as NSString)
+        }
+        .contextMenu { cardMenu(task, in: column) }
         .accessibilityElement(children: .combine)
-        .accessibilityHint("Duplo clique edita. Use o menu de contexto para mover de raia.")
+        .accessibilityHint("Duplo clique edita. Use o menu de contexto para mover de raia ou mudar a ordem.")
     }
 
-    /// "Mover para ▸" é a alternativa acessível (VoiceOver/teclado) ao arraste.
+    /// "Mover para ▸" e "Ordem ▸" são a alternativa acessível (VoiceOver/teclado) ao arraste.
     @ViewBuilder
-    private func cardMenu(_ task: FocusTask) -> some View {
+    private func cardMenu(_ task: FocusTask, in column: KanbanColumn) -> some View {
         Button("Editar…") { viewModel.beginEditing(task) }
         Button("Abrir documento") { openWindow.taskDocument(task.id) }
         Button("Duplicar") { viewModel.duplicate(task) }
@@ -468,6 +489,22 @@ struct KanbanBoardView: View {
                         .disabled(lane.id == current.id || viewModel.isMutatingTask)
                 }
             }
+        }
+        if !column.lane.isDone { orderMenu(task, among: column.tasks.map(\.id)) }
+    }
+
+    /// Posição na raia (FEAT-010), relativa aos cartões visíveis.
+    private func orderMenu(_ task: FocusTask, among ids: [UUID]) -> some View {
+        let index = ids.firstIndex(of: task.id) ?? 0
+        let isFirst = index == 0
+        let isLast = index >= ids.count - 1
+        return Menu("Ordem") {
+            Button("Mover para o topo") { viewModel.reorder(task, to: .before(ids[0])) }
+                .disabled(isFirst || viewModel.isMutatingTask)
+            Button("Mover para cima") { viewModel.reorder(task, to: .before(ids[index - 1])) }
+                .disabled(isFirst || viewModel.isMutatingTask)
+            Button("Mover para baixo") { viewModel.reorder(task, to: .after(ids[index + 1])) }
+                .disabled(isLast || viewModel.isMutatingTask)
         }
     }
 }

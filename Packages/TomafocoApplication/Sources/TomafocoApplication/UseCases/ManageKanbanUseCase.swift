@@ -15,6 +15,7 @@ import TomafocoDomain
 public final class ManageKanbanUseCase {
     private let repository: KanbanBoardRepository
     private let tasks: ManageTasksUseCase
+    private let unitOfWork: UnitOfWork
     private let now: () -> Date
     private let makeID: () -> UUID
 
@@ -22,11 +23,13 @@ public final class ManageKanbanUseCase {
     public init(
         boards: KanbanBoardRepository,
         tasks: ManageTasksUseCase,
+        unitOfWork: UnitOfWork = ImmediateUnitOfWork(),
         now: @escaping () -> Date,
         makeID: @escaping () -> UUID = { UUID() }
     ) {
         self.repository = boards
         self.tasks = tasks
+        self.unitOfWork = unitOfWork
         self.now = now
         self.makeID = makeID
     }
@@ -193,10 +196,15 @@ public final class ManageKanbanUseCase {
     /// - Entre raias abertas: só grava a raia deste quadro.
     ///
     /// Grava `"Movida: <origem> → <destino>"` no histórico (com o nome do quadro quando há mais de
-    /// um). Mesma raia, tarefa ou raia inexistente: no-op. Devolve o resultado do espelhamento
-    /// para a UI avisar falha.
+    /// um). Mesma raia (ver `reorderCard`), tarefa ou raia inexistente: no-op. Devolve o resultado
+    /// do espelhamento para a UI avisar falha.
+    ///
+    /// `placement` (FEAT-010): posição na ordem manual da raia destino; `nil` = sem posição, o
+    /// cartão entra no topo dela. A Done ignora, e a posição na raia de origem fica guardada para
+    /// a reabertura.
     @discardableResult
-    public func moveTask(id: UUID, toLane laneID: UUID, in boardID: UUID) async throws -> ReminderSyncOutcome {
+    public func moveTask(id: UUID, toLane laneID: UUID, in boardID: UUID,
+                         at placement: CardPlacement? = nil) async throws -> ReminderSyncOutcome {
         let allBoards = try boards()
         guard let board = allBoards.first(where: { $0.id == boardID }) else { throw DomainError.boardNotFound }
         var all = try tasks.allTasks()
@@ -225,16 +233,47 @@ public final class ManageKanbanUseCase {
         if !target.isDone {
             all[idx].place(inLane: target.id, of: board)
         }
+        var reordered = board
+        if !target.isDone {
+            if let placement {
+                reordered.placeCard(id, at: placement, inLane: target.id, among: all)
+            } else {
+                reordered.forgetCard(id, exceptInLane: target.id)
+            }
+        }
         // Concluída mantém as raias: reabrir pela lista a devolve às raias de antes. Diária
         // (FEAT-004) idem — o clone para amanhã que a cascata acrescentou nasce sem raia (1ª) e
         // leva o documento (FEAT-007) na mesma transação.
-        try tasks.saveCompletion(all, cascade: completion)
+        // A ordem mora no quadro: tarefa e quadro vão juntos, ou nenhum dos dois.
+        try unitOfWork.perform {
+            try tasks.saveCompletion(all, cascade: completion)
+            if reordered != board { try save(reordered) }
+        }
         guard target.isDone || origin.isDone else { return .notApplicable }
         let outcome = await tasks.syncCompletion(of: all[idx])
         guard let reopenedParent else { return outcome }
         let parentOutcome = await tasks.syncCompletion(of: reopenedParent)
         if outcome == .failed || parentOutcome == .failed { return .failed }
         return outcome == .notApplicable ? parentOutcome : outcome
+    }
+
+    /// Reposiciona o cartão dentro da raia em que ele está (FEAT-010). Só mexe no quadro: a tarefa
+    /// não muda e não ganha histórico. Tarefa inexistente, concluída ou fora do escopo: no-op.
+    ///
+    /// `displayed` é a ordem que estava na tela, por raia, quando ela vinha de outro critério: a
+    /// raia do cartão parte dela, e as demais só a adotam se ainda não tinham ordem manual.
+    public func reorderCard(id: UUID, to placement: CardPlacement, in boardID: UUID,
+                            startingFrom displayed: [UUID: [UUID]] = [:]) throws {
+        let before = try board(id: boardID)
+        let all = try tasks.allTasks()
+        guard let task = all.first(where: { $0.id == id }), !task.isCompleted, before.includes(task) else { return }
+        let laneID = before.lane(for: task).id
+        var after = before
+        for lane in before.openLanes where lane.id == laneID || lane.cardOrder.isEmpty {
+            if let ids = displayed[lane.id] { after.setCardOrder(ids, inLane: lane.id) }
+        }
+        after.placeCard(id, at: placement, inLane: laneID, among: all)
+        if after != before { try save(after) }
     }
 
     // MARK: - Helpers

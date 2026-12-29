@@ -27,7 +27,9 @@ final class ManageKanbanUseCaseTests: XCTestCase {
         tasks = ManageTasksUseCase(
             tasks: taskRepo, importer: importer, now: { self.now },
             shouldSyncReminderCompletion: { true }, calendar: calendar, kanbanBoards: boardRepo)
-        sut = ManageKanbanUseCase(boards: boardRepo, tasks: tasks, now: { self.now })
+        sut = ManageKanbanUseCase(boards: boardRepo, tasks: tasks,
+                                  unitOfWork: InMemoryUnitOfWork(tasks: taskRepo, boards: boardRepo),
+                                  now: { self.now })
     }
 
     /// Quadro padrão (o primeiro) — os testes de FEAT-005 rodam sobre ele.
@@ -459,5 +461,119 @@ final class ManageKanbanUseCaseTests: XCTestCase {
 
         XCTAssertEqual(try sut.board(id: kanban.id).taskScope, .tags(["Job"]))
         XCTAssertEqual(try sut.board(id: casa.id).taskScope, .tags(["Job", "Outra"]))
+    }
+
+    // MARK: - Ordem manual (FEAT-010)
+
+    private func order(_ laneIndex: Int, board index: Int = 0) throws -> [String] {
+        let board = try sut.boards()[index]
+        let lane = board.lanes[laneIndex]
+        return lane.ordered(taskRepo.tasks.filter { board.lane(for: $0).id == lane.id }).map(\.title)
+    }
+
+    func test_reorderCard_gravaSoOQuadro_semHistorico() throws {
+        let a = try tasks.addTask(title: "A")
+        _ = try tasks.addTask(title: "B")
+        let c = try tasks.addTask(title: "C")
+        let taskSaves = taskRepo.saveCallCount
+
+        try sut.reorderCard(id: c.id, to: .before(a.id), in: board().id)
+        try sut.reorderCard(id: a.id, to: .end, in: board().id)
+
+        XCTAssertEqual(try order(0).last, "A")
+        XCTAssertEqual(taskRepo.saveCallCount, taskSaves)
+        XCTAssertEqual(stored(a.id).history, [])
+    }
+
+    /// Vindo de outro critério: a raia do cartão parte da tela; as outras só se não tinham ordem.
+    func test_reorderCard_partindoDaTela_preservaOrdemManualDasOutrasRaias() async throws {
+        let id = try board().id
+        let (todo, doing, _) = try lanes()
+        let a = try tasks.addTask(title: "A")
+        let b = try tasks.addTask(title: "B")
+        let c = try tasks.addTask(title: "C")
+        let x = try tasks.addTask(title: "X")
+        let y = try tasks.addTask(title: "Y")
+        try await sut.moveTask(id: x.id, toLane: doing.id, in: id, at: .end)
+        try await sut.moveTask(id: y.id, toLane: doing.id, in: id, at: .end)
+
+        try sut.reorderCard(id: c.id, to: .after(b.id), in: id,
+                            startingFrom: [todo.id: [c.id, b.id, a.id], doing.id: [y.id, x.id]])
+
+        XCTAssertEqual(try order(0), ["B", "C", "A"])
+        XCTAssertEqual(try order(1), ["X", "Y"])
+    }
+
+    func test_reorderCard_inexistenteConcluidaOuForaDoEscopo_noOp() async throws {
+        let id = try board().id
+        let a = try tasks.addTask(title: "A")
+        try await tasks.completeTask(id: a.id)
+        let b = try tasks.addTask(title: "B")
+        try sut.setTaskScope(.tags(["casa"]), in: id)
+        let before = try sut.boards()
+
+        try sut.reorderCard(id: UUID(), to: .end, in: id)
+        try sut.reorderCard(id: a.id, to: .end, in: id)
+        try sut.reorderCard(id: b.id, to: .end, in: id)
+
+        XCTAssertEqual(try sut.boards(), before)
+    }
+
+    func test_moveTask_comPosicao_entraNoLugar_eSemPosicaoNoTopo() async throws {
+        let id = try board().id
+        let (todo, doing, _) = try lanes()
+        let a = try tasks.addTask(title: "A")
+        let b = try tasks.addTask(title: "B")
+        let c = try tasks.addTask(title: "C")
+        try await sut.moveTask(id: a.id, toLane: doing.id, in: id, at: .end)
+        try await sut.moveTask(id: b.id, toLane: doing.id, in: id, at: .end)
+        try await sut.moveTask(id: c.id, toLane: doing.id, in: id, at: .before(b.id))
+        XCTAssertEqual(try order(1), ["A", "C", "B"])
+
+        // Sai e volta sem posição: não reaparece no lugar antigo.
+        try await sut.moveTask(id: b.id, toLane: todo.id, in: id)
+        try await sut.moveTask(id: b.id, toLane: doing.id, in: id)
+        XCTAssertEqual(try order(1), ["B", "A", "C"])
+    }
+
+    func test_ordemManual_concluirEReabrirPelaLista_voltaAoLugar() async throws {
+        let id = try board().id
+        let a = try tasks.addTask(title: "A")
+        let b = try tasks.addTask(title: "B")
+        let c = try tasks.addTask(title: "C")
+        for task in [a, b, c] { try sut.reorderCard(id: task.id, to: .end, in: id) }
+
+        try await sut.moveTask(id: b.id, toLane: board().doneLane.id, in: id)
+        try await tasks.reopenTask(id: b.id)
+
+        XCTAssertEqual(try order(0), ["A", "B", "C"])
+    }
+
+    func test_ordemManual_ehPorQuadro() throws {
+        let kanban = try board()
+        let casa = try sut.createBoard(name: "Casa")
+        let a = try tasks.addTask(title: "A")
+        let b = try tasks.addTask(title: "B")
+        try sut.reorderCard(id: a.id, to: .before(b.id), in: kanban.id)
+        try sut.reorderCard(id: b.id, to: .before(a.id), in: casa.id)
+
+        XCTAssertEqual(try order(0), ["A", "B"])
+        XCTAssertEqual(try order(0, board: 1), ["B", "A"])
+    }
+
+    /// Tarefa e quadro numa transação só: quadro que não grava desfaz a mudança de raia.
+    func test_moveTask_falhaAoGravarOQuadro_desfazATarefa() async throws {
+        let id = try board().id
+        let (_, doing, _) = try lanes()
+        let a = try tasks.addTask(title: "A")
+        boardRepo.saveError = NSError(domain: "t", code: 1)
+
+        do {
+            try await sut.moveTask(id: a.id, toLane: doing.id, in: id, at: .end)
+            XCTFail("deveria lançar")
+        } catch {}
+
+        XCTAssertEqual(stored(a.id).laneIDs, [])
+        XCTAssertEqual(stored(a.id).history, [])
     }
 }

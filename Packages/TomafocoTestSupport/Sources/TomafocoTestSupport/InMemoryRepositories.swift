@@ -231,15 +231,18 @@ public final class InMemoryUnitOfWork: UnitOfWork {
     private let projects: InMemoryProjectRepository?
     private let documents: InMemoryTaskDocumentRepository?
     private let projectDocuments: InMemoryProjectDocumentRepository?
+    private let boards: InMemoryKanbanBoardRepository?
     public private(set) var performCount = 0
 
     public init(tasks: InMemoryTaskRepository? = nil, projects: InMemoryProjectRepository? = nil,
                 documents: InMemoryTaskDocumentRepository? = nil,
-                projectDocuments: InMemoryProjectDocumentRepository? = nil) {
+                projectDocuments: InMemoryProjectDocumentRepository? = nil,
+                boards: InMemoryKanbanBoardRepository? = nil) {
         self.tasks = tasks
         self.projects = projects
         self.documents = documents
         self.projectDocuments = projectDocuments
+        self.boards = boards
     }
 
     public func perform<T>(_ work: () throws -> T) throws -> T {
@@ -248,6 +251,7 @@ public final class InMemoryUnitOfWork: UnitOfWork {
         let projectSnapshot = projects?.projects
         let documentSnapshot = documents?.documents
         let projectDocumentSnapshot = projectDocuments?.documents
+        let boardSnapshot = boards?.boards
         do {
             return try work()
         } catch {
@@ -255,6 +259,7 @@ public final class InMemoryUnitOfWork: UnitOfWork {
             if let projectSnapshot { projects?.projects = projectSnapshot }
             if let documentSnapshot { documents?.documents = documentSnapshot }
             if let projectDocumentSnapshot { projectDocuments?.documents = projectDocumentSnapshot }
+            if let boardSnapshot { boards?.boards = boardSnapshot }
             throw error
         }
     }

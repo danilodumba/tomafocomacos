@@ -200,7 +200,8 @@ final class AppContainer: ObservableObject {
         let manageDocuments = ManageTaskDocumentsUseCase(
             documents: documentStore, tasks: taskStore, now: { clock.now })
         // Quadros Kanban (FEAT-005/FEAT-008): lista de quadros numa linha do banco.
-        let manageKanban = ManageKanbanUseCase(boards: kanbanStore, tasks: manageTasks, now: { clock.now })
+        let manageKanban = ManageKanbanUseCase(
+            boards: kanbanStore, tasks: manageTasks, unitOfWork: database, now: { clock.now })
         // Projetos (FEAT-006): apagar projeto + tirar das tarefas numa transação do banco.
         let manageProjects = ManageProjectsUseCase(
             projects: projectStore, tasks: taskStore, unitOfWork: database, now: { clock.now },

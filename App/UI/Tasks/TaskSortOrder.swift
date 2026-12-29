@@ -5,6 +5,11 @@ import TomafocoDomain
 /// (FEAT-005). Cada janela guarda a sua escolha.
 enum TaskSortOrder: String, CaseIterable, Identifiable {
     case createdAt, dueDate, dueTime, priority
+    /// Ordem arrastada pelo usuário (FEAT-010) — só no Kanban; quem ordena é `KanbanLane.ordered`.
+    case manual
+
+    /// Critérios da janela Tarefas: a ordem manual é por raia do quadro, a lista não tem.
+    static let listCases = allCases.filter { $0 != .manual }
 
     var id: String { rawValue }
 
@@ -14,6 +19,7 @@ enum TaskSortOrder: String, CaseIterable, Identifiable {
         case .dueDate: return "Data"
         case .dueTime: return "Hora"
         case .priority: return "Prioridade"
+        case .manual: return "Manual"
         }
     }
 
@@ -23,11 +29,11 @@ enum TaskSortOrder: String, CaseIterable, Identifiable {
     }
 
     /// Comparador conforme o critério. **Urgente vai para o topo** em qualquer critério
-    /// (RF-09.13); entre iguais vale o critério, e empates caem para o mais recente primeiro.
+    /// (RF-09.13), menos no Manual do Kanban, que não passa por aqui; entre iguais vale o critério, e empates caem para o mais recente primeiro.
     func areInIncreasingOrder(_ a: FocusTask, _ b: FocusTask) -> Bool {
         if a.isUrgent != b.isUrgent { return a.isUrgent }
         switch self {
-        case .createdAt:
+        case .createdAt, .manual:
             return a.createdAt > b.createdAt
         case .dueDate:
             return Self.byOptionalDate(a.dueDate, b.dueDate, a, b)

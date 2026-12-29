@@ -188,9 +188,16 @@ final class KanbanViewModel: ObservableObject, TaskRowActionRunning, ProjectsHos
         return board.columns(for: visible, now: now, calendar: .current).map { column in
             let sorted = column.lane.isDone
                 ? column.tasks.sorted { ($0.completedAt ?? .distantPast) > ($1.completedAt ?? .distantPast) }
-                : column.tasks.sorted(by: sortOrder.areInIncreasingOrder)
+                : arranged(column)
             return KanbanColumn(lane: column.lane, tasks: sorted)
         }
+    }
+
+    /// Cartões de uma raia aberta no critério atual.
+    private func arranged(_ column: KanbanColumn) -> [FocusTask] {
+        sortOrder == .manual
+            ? column.lane.ordered(column.tasks)
+            : column.tasks.sorted(by: sortOrder.areInIncreasingOrder)
     }
 
     /// Tags oferecidas no filtro e na criação: as do escopo, ou todas no modo "todas as tarefas".
@@ -229,10 +236,12 @@ final class KanbanViewModel: ObservableObject, TaskRowActionRunning, ProjectsHos
     // MARK: - Movimentação
 
     /// Move pelo menu "Mover para" ou pelo arraste. Mesma raia é no-op (sem histórico).
-    func move(_ task: FocusTask, to lane: KanbanLane) {
+    /// `placement` só vem do arraste no critério Manual (FEAT-010).
+    func move(_ task: FocusTask, to lane: KanbanLane, at placement: CardPlacement? = nil) {
         guard let board, board.lane(for: task).id != lane.id else { return }
         runRowAction(task.id) {
-            let outcome = try await self.useCase.moveTask(id: task.id, toLane: lane.id, in: board.id)
+            let outcome = try await self.useCase.moveTask(id: task.id, toLane: lane.id, in: board.id,
+                                                          at: placement)
             self.reload()
             // Diária (FEAT-004): o cartão vai para a Done e um clone aparece na 1ª raia. O aviso
             // que existia aqui foi removido a pedido do usuário (2026-10-27) — o clone na 1ª raia
@@ -247,16 +256,69 @@ final class KanbanViewModel: ObservableObject, TaskRowActionRunning, ProjectsHos
     }
 
     /// Soltar na coluna. O payload é texto: o arraste pode vir de fora do app, então só um
-    /// UUID de tarefa existente conta — o resto é recusado. Com outra movimentação em curso (ou
-    /// no cooldown) o drop é recusado de cara: aceitar e não mover deixaria o usuário achando
-    /// que a tarefa foi.
-    func handleDrop(_ items: [String], on lane: KanbanLane) -> Bool {
-        guard !isMutatingTask,
-              let task = items.lazy.compactMap(UUID.init(uuidString:))
-                  .compactMap({ id in self.tasks.first { $0.id == id } }).first,
-              let board, board.lane(for: task).id != lane.id else { return false }
-        move(task, to: lane)
-        return true
+    /// UUID de tarefa existente conta — o resto é ignorado. Com outra movimentação em curso (ou
+    /// no cooldown) o drop não faz nada.
+    ///
+    /// Na mesma raia, reordena (FEAT-010) — e passa para o critério Manual. Em outra, move; a
+    /// posição só vale no Manual, porque nos outros critérios o cartão iria para o lugar dele.
+    func handleDrop(_ payload: String, on lane: KanbanLane, at placement: CardPlacement) {
+        guard !isMutatingTask, let board, let id = UUID(uuidString: payload),
+              let task = tasks.first(where: { $0.id == id }) else { return }
+        if board.lane(for: task).id == lane.id {
+            reorder(task, to: placement)
+        } else {
+            let usesPosition = sortOrder == .manual && !lane.isDone
+            move(task, to: lane, at: usesPosition ? anchored(placement, of: id, in: lane.id) : nil)
+        }
+    }
+
+    /// O arraste deste cartão sobre a raia tem posição? Sem isso a linha de inserção prometeria
+    /// um lugar que o critério atual não respeita. `nil` = arraste de fora do quadro.
+    func dropUsesPosition(taskID: UUID?, on lane: KanbanLane) -> Bool {
+        guard !lane.isDone else { return false }
+        if sortOrder == .manual { return true }
+        guard let board, let task = tasks.first(where: { $0.id == taskID }) else { return false }
+        return board.lane(for: task).id == lane.id
+    }
+
+    // MARK: - Ordem manual (FEAT-010)
+
+    /// Reposiciona o cartão na raia em que está. Vindo de outro critério, passa para o Manual a
+    /// partir da ordem que está na tela. Soltar no mesmo lugar não faz nada (nem troca o critério).
+    func reorder(_ task: FocusTask, to placement: CardPlacement) {
+        guard !isMutatingTask, let board, !task.isCompleted, board.includes(task) else { return }
+        let laneID = board.lane(for: task).id
+        let placement = anchored(placement, of: task.id, in: laneID)
+        let visible = visibleIDs(in: laneID)
+        guard placement.inserting(task.id, into: visible) != visible else { return }
+
+        feedback = nil
+        do {
+            try useCase.reorderCard(id: task.id, to: placement, in: board.id,
+                                    startingFrom: sortOrder == .manual ? [:] : unfilteredOrder(of: board))
+            if sortOrder != .manual { sortOrder = .manual }
+            reload()
+        } catch {
+            feedback = "Não foi possível reordenar: \(error.localizedDescription)"
+        }
+    }
+
+    private func visibleIDs(in laneID: UUID) -> [UUID] {
+        columns.first { $0.lane.id == laneID }?.tasks.map(\.id) ?? []
+    }
+
+    /// "Fim da raia" vira "depois do último cartão visível": com filtro, os escondidos que vêm
+    /// depois dele continuam depois.
+    private func anchored(_ placement: CardPlacement, of id: UUID, in laneID: UUID) -> CardPlacement {
+        guard placement == .end, let last = visibleIDs(in: laneID).last(where: { $0 != id }) else { return placement }
+        return .after(last)
+    }
+
+    /// Ordem atual de cada raia aberta sem os filtros da barra — os cartões escondidos entram
+    /// no lugar que teriam na tela.
+    private func unfilteredOrder(of board: KanbanBoard) -> [UUID: [UUID]] {
+        let open = board.columns(for: tasks, now: now, calendar: .current).filter { !$0.lane.isDone }
+        return Dictionary(uniqueKeysWithValues: open.map { ($0.lane.id, arranged($0).map(\.id)) })
     }
 
     // MARK: - Criação e edição
